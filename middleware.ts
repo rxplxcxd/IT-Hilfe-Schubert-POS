@@ -1,6 +1,9 @@
 import { createServerClient } from '@supabase/ssr';
 import { NextResponse, type NextRequest } from 'next/server';
-import { isPublicRequest } from '@/lib/security/public-paths';
+// Bewusst relativer Import (kein "@/"-Alias): Vercel-Projekte ohne
+// Next.js-Framework-Preset buendeln die Middleware separat und loesen
+// tsconfig-Pfadaliase dabei nicht auf ("referencing unsupported modules").
+import { isPublicRequest } from './lib/security/public-paths';
 
 /**
  * Schuetzt die gesamte App per Supabase-Login.

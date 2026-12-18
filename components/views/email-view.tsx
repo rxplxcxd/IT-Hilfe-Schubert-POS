@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { toast } from 'sonner';
+import { SafeEmailFrame } from '@/components/safe-email-frame';
 
 type Folder = 'INBOX' | 'SENT' | 'ARCHIVE';
 
@@ -297,7 +298,7 @@ export function EmailView() {
               </div>
               <div className="border-t pt-3">
                 {selectedMessage.isHtml ? (
-                  <div className="prose prose-sm max-w-none text-sm overflow-auto" dangerouslySetInnerHTML={{ __html: selectedMessage.body || '' }} />
+                  <SafeEmailFrame html={selectedMessage.body || ''} />
                 ) : (
                   <pre className="text-sm whitespace-pre-wrap font-sans">{selectedMessage.body || ''}</pre>
                 )}

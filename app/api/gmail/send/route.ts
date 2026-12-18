@@ -6,6 +6,9 @@ import { getAccessForCurrentUser } from '@/lib/access';
 import { companyAddress } from '@/lib/gmail';
 import { outgoingEmailHtml } from '@/lib/email-templates';
 import { sendEmail } from '@/lib/email';
+import { readJsonBody } from '@/lib/security/api-guard';
+import { singleLine } from '@/lib/security/html';
+import { OutboundBlockedError } from '@/lib/security/outbound';
 
 function stripHtml(html: string): string {
   return (html || '')
@@ -46,9 +49,17 @@ export async function POST(request: Request) {
     const senderDisplay = (me as any)?.name || settings?.ownerName || companyName;
     const fromHeader = senderDisplay + ' <' + compAddress + '>';
 
-    const { to, subject, body, threadId } = await request.json();
+    const data = await readJsonBody(request, 512 * 1024);
+    if (!data) return NextResponse.json({ error: 'Ungültige Anfrage' }, { status: 400 });
+    const to = typeof data.to === 'string' ? data.to.trim() : '';
+    const subject = typeof data.subject === 'string' ? singleLine(data.subject, 300) : '';
+    const body = typeof data.body === 'string' ? data.body : '';
+    const threadId = typeof data.threadId === 'string' && data.threadId.length <= 200 ? data.threadId : null;
     if (!to || !subject) {
       return NextResponse.json({ error: 'Empfänger und Betreff sind Pflichtfelder' }, { status: 400 });
+    }
+    if (to.length > 1000 || /[\r\n]/.test(to)) {
+      return NextResponse.json({ error: 'Ungültige Empfängeradresse' }, { status: 400 });
     }
 
     // Gebrandeter Header + Signatur um den Text legen.
@@ -96,6 +107,9 @@ export async function POST(request: Request) {
 
     return NextResponse.json({ success: true, id: stored.id });
   } catch (error: any) {
+    if (error instanceof OutboundBlockedError) {
+      return NextResponse.json({ error: error.message }, { status: 503 });
+    }
     console.error('Mail send error:', error?.message || error);
     return NextResponse.json({ error: error?.message || 'Fehler beim Senden der E-Mail.' }, { status: 500 });
   }

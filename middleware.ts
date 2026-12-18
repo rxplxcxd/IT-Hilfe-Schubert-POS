@@ -1,22 +1,46 @@
 import { createServerClient } from '@supabase/ssr';
 import { NextResponse, type NextRequest } from 'next/server';
+import { isPublicRequest } from '@/lib/security/public-paths';
 
 /**
  * Schuetzt die gesamte App per Supabase-Login.
- * Oeffentlich erreichbar bleiben: Login/Registrierung, die oeffentliche
- * Terminbuchung (/termin) sowie der oeffentliche Angebots-Annahme-Link.
+ * Oeffentlich erreichbar bleiben: Login/Registrierung, Impressum/Datenschutz,
+ * die oeffentliche Terminbuchung (/termin), Einladungslinks (/invite/<token>)
+ * sowie der signierte Angebots-Annahme-Link.
+ *
+ * Fail-closed: Ist die Anmeldepruefung nicht moeglich (Konfiguration fehlt,
+ * unerwarteter Fehler), werden geschuetzte Bereiche gesperrt statt
+ * freigegeben. Oeffentliche Seiten bleiben erreichbar.
  */
+
+function unavailable(request: NextRequest): NextResponse {
+  if (request.nextUrl.pathname.startsWith('/api/')) {
+    return NextResponse.json({ error: 'Anmeldung derzeit nicht möglich. Bitte später erneut versuchen.' }, { status: 503 });
+  }
+  return new NextResponse(
+    '<!DOCTYPE html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Vorübergehend nicht verfügbar</title></head>' +
+      '<body style="font-family:-apple-system,BlinkMacSystemFont,\'Segoe UI\',sans-serif;padding:40px 20px;text-align:center;color:#0f172a">' +
+      '<h1 style="font-size:20px">Anmeldung vorübergehend nicht verfügbar</h1>' +
+      '<p style="color:#64748b">Bitte versuchen Sie es in einigen Minuten erneut.</p></body></html>',
+    { status: 503, headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' } },
+  );
+}
+
 export async function middleware(request: NextRequest) {
   let response = NextResponse.next({ request: { headers: request.headers } });
+
+  const { pathname, searchParams } = request.nextUrl;
+  const method = request.method;
+  const isAuthPage = pathname === '/login' || pathname === '/register';
+  const isPublic = isPublicRequest(pathname, method, searchParams);
 
   const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
 
-  // Wenn die Supabase-Variablen fehlen, darf die Middleware die App nicht
-  // mit einem 500-Fehler lahmlegen. Anfrage einfach durchreichen.
+  // Ohne Konfiguration keine Anmeldepruefung moeglich: nur oeffentliche Bereiche.
   if (!supabaseUrl || !supabaseAnonKey) {
     console.error('Supabase-Umgebungsvariablen fehlen (NEXT_PUBLIC_SUPABASE_URL / NEXT_PUBLIC_SUPABASE_ANON_KEY).');
-    return response;
+    return isPublic ? response : unavailable(request);
   }
 
   let user = null;
@@ -43,24 +67,10 @@ export async function middleware(request: NextRequest) {
     const result = await supabase.auth.getUser();
     user = result.data.user;
   } catch (err) {
-    // Netzwerk-/Auth-Fehler duerfen die App nicht crashen.
+    // Unerwarteter Fehler: geschuetzte Bereiche sperren (fail-closed).
     console.error('Middleware Auth-Fehler:', err);
-    return response;
+    return isPublic ? response : unavailable(request);
   }
-
-  const { pathname } = request.nextUrl;
-  const method = request.method;
-
-  const isAuthPage = pathname === '/login' || pathname === '/register';
-  const isPublic =
-    isAuthPage ||
-    pathname === '/impressum' ||
-    pathname === '/datenschutz' ||
-    pathname === '/termin' ||
-    pathname.startsWith('/termin/') ||
-    (pathname === '/api/timeslots' && method === 'GET') ||
-    (pathname === '/api/appointments' && (method === 'GET' || method === 'POST')) ||
-    /^\/api\/quotes\/\d+\/public-accept$/.test(pathname);
 
   // Nicht eingeloggt & geschuetzte Seite -> zum Login
   if (!user && !isPublic) {
@@ -69,6 +79,7 @@ export async function middleware(request: NextRequest) {
     }
     const loginUrl = request.nextUrl.clone();
     loginUrl.pathname = '/login';
+    loginUrl.search = '';
     loginUrl.searchParams.set('redirect', pathname);
     return NextResponse.redirect(loginUrl);
   }

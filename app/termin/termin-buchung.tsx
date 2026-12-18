@@ -1,7 +1,9 @@
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { CalendarDays, Clock, User, Phone, Mail, MapPin, MessageSquare, ChevronLeft, ChevronRight, CheckCircle2, Monitor, Shield, Wrench, BadgeCheck, Tag, Quote, ChevronDown, Star } from 'lucide-react';
+import { localDateOnly } from '@/lib/booking/berlin-time';
+import { BOOKING_HORIZON_DAYS } from '@/lib/booking/availability';
 
 interface Props {
   companyName: string;
@@ -36,6 +38,13 @@ export function TerminBuchung({ companyName, ownerName, phone, email, logoUrl, e
   const [error, setError] = useState('');
   const [activeDays, setActiveDays] = useState<Set<number>>(new Set());
   const [openFaq, setOpenFaq] = useState<number | null>(0);
+  // Spam-Schutz: unsichtbares Feld (muss leer bleiben) und Dauer seit Beginn der Terminauswahl.
+  const [honeypot, setHoneypot] = useState('');
+  const flowStartedAt = useRef<number | null>(null);
+  useEffect(() => {
+    if (step === 1 && flowStartedAt.current === null) flowStartedAt.current = Date.now();
+    if (step === 0 || step === 3) flowStartedAt.current = null;
+  }, [step]);
 
   // Fetch which days of week have active time slots
   useEffect(() => {
@@ -52,14 +61,17 @@ export function TerminBuchung({ companyName, ownerName, phone, email, logoUrl, e
 
   const today = new Date();
   today.setHours(0, 0, 0, 0);
+  const lastBookable = new Date(today.getFullYear(), today.getMonth(), today.getDate() + BOOKING_HORIZON_DAYS);
 
   const fetchSlots = useCallback(async (date: Date) => {
     setLoadingSlots(true);
     try {
-      const dateStr = date.toISOString().split('T')[0];
-      const res = await fetch(`/api/appointments?public=true&date=${dateStr}`);
+      // Kalenderdatum aus lokalen Werten bilden (toISOString() wuerde in UTC umrechnen
+      // und in Deutschland den Vortag liefern).
+      const dateStr = localDateOnly(date);
+      const res = await fetch(`/api/appointments?public=true&date=${dateStr}`, { cache: 'no-store' });
       const data = await res.json();
-      setSlots(data ?? []);
+      setSlots(Array.isArray(data) ? data : []);
     } catch { setSlots([]); }
     finally { setLoadingSlots(false); }
   }, []);
@@ -86,7 +98,7 @@ export function TerminBuchung({ companyName, ownerName, phone, email, logoUrl, e
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          date: selectedDate.toISOString(),
+          date: localDateOnly(selectedDate),
           startTime: selectedSlot.startTime,
           endTime: selectedSlot.endTime,
           customerName: form.name,
@@ -94,6 +106,8 @@ export function TerminBuchung({ companyName, ownerName, phone, email, logoUrl, e
           customerEmail: form.email,
           address: form.address,
           description: form.description,
+          hp: honeypot,
+          fillMs: flowStartedAt.current ? Date.now() - flowStartedAt.current : null,
         }),
       });
       if (!res.ok) {
@@ -355,8 +369,9 @@ export function TerminBuchung({ companyName, ownerName, phone, email, logoUrl, e
                 {calendarDays.map((d, i) => {
                   if (!d) return <div key={`empty-${i}`} />;
                   const isPast = d < today;
+                  const isTooFar = d > lastBookable;
                   const hasSlots = activeDays.has(d.getDay());
-                  const isDisabled = isPast || !hasSlots;
+                  const isDisabled = isPast || isTooFar || !hasSlots;
                   const isSelected = selectedDate && d.toDateString() === selectedDate.toDateString();
                   const isToday = d.toDateString() === today.toDateString();
                   return (
@@ -437,6 +452,12 @@ export function TerminBuchung({ companyName, ownerName, phone, email, logoUrl, e
             {/* Formular */}
             <div className="bg-white rounded-2xl shadow-sm p-4 space-y-4 anim-fade-up">
               <h3 className="font-display font-semibold text-sm">Ihre Kontaktdaten</h3>
+
+              {/* Spam-Schutz: fuer Menschen unsichtbar, muss leer bleiben */}
+              <div aria-hidden="true" style={{ position: 'absolute', left: '-10000px', top: 'auto', width: 1, height: 1, overflow: 'hidden' }}>
+                <label htmlFor="hp_extra">Bitte leer lassen</label>
+                <input id="hp_extra" name="hp_extra" type="text" tabIndex={-1} autoComplete="off" value={honeypot} onChange={(e) => setHoneypot(e.target.value)} />
+              </div>
 
               <div>
                 <label className="text-xs font-medium text-gray-600 flex items-center gap-1 mb-1"><User className="w-3 h-3" /> Name *</label>

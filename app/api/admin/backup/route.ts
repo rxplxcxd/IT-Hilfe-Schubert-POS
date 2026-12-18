@@ -65,10 +65,22 @@ export async function GET() {
       prisma.weeklyTask.findMany(),
     ]);
 
+    // Zugangsgeheimnisse gehoeren nicht in eine Backup-Datei (A1/S-08).
+    // Nach einer Wiederherstellung muessen sie in den Einstellungen neu
+    // eingetragen werden. Einladungs-Tokens werden ebenfalls entfernt.
+    const SECRET_REMOVED = '[aus Sicherheitsgruenden nicht exportiert]';
+    const safeSettings = settings.map((row: any) => ({
+      ...row,
+      resendApiKey: row.resendApiKey ? SECRET_REMOVED : '',
+      googleClientSecret: row.googleClientSecret ? SECRET_REMOVED : '',
+      revolutSecretKey: row.revolutSecretKey ? SECRET_REMOVED : '',
+    }));
+    const safeAppUsers = appUsers.map((row: any) => ({ ...row, inviteToken: null }));
+
     const payload = {
       exportedAt: new Date().toISOString(),
       version: APP_VERSION,
-      note: 'Sensible Felder (IBAN, SV-Nr, Steuer-ID, Geraete-Passwoerter) sind verschluesselt (enc::) exportiert.',
+      note: 'Sensible Felder (IBAN, SV-Nr, Steuer-ID, Geraete-Passwoerter) sind verschluesselt (enc::) exportiert. API-Schluessel, Client-Secrets und Einladungs-Tokens sind nicht enthalten.',
       tables: {
         customers,
         products,
@@ -80,8 +92,8 @@ export async function GET() {
         workLogs,
         reminders,
         deviceInventory,
-        settings,
-        appUsers,
+        settings: safeSettings,
+        appUsers: safeAppUsers,
         employeeDocuments,
         auditLog,
         tickets,

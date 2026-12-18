@@ -13,6 +13,7 @@ import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { toast } from 'sonner';
 import { formatDateTime, employeeCode } from '@/lib/utils';
+import { safeHttpUrl } from '@/lib/security/html';
 import { useNotifications } from '@/components/notification-provider';
 
 interface Attachment {
@@ -720,18 +721,22 @@ function TicketDetail({ isAdmin, ticket, loading, onBack, onChanged, afterMutate
         <Card><CardContent className="p-5">
           <h3 className="text-sm font-semibold mb-3 flex items-center gap-1.5"><Paperclip className="h-4 w-4" /> Anhänge</h3>
           <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
-            {ticket.attachments?.map((a, i) => (
-              <div key={a.id ?? i} className="rounded-lg overflow-hidden border bg-muted">
-                {a.kind === 'video' ? (
-                  <video src={a.url} controls className="w-full h-40 object-cover bg-black" />
-                ) : (
-                  <a href={a.url} target="_blank" rel="noreferrer">
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img src={a.url} alt="Anhang" className="w-full h-40 object-cover" />
-                  </a>
-                )}
-              </div>
-            ))}
+            {ticket.attachments?.map((a, i) => {
+              const url = safeHttpUrl(a.url);
+              if (!url) return null;
+              return (
+                <div key={a.id ?? i} className="rounded-lg overflow-hidden border bg-muted">
+                  {a.kind === 'video' ? (
+                    <video src={url} controls className="w-full h-40 object-cover bg-black" />
+                  ) : (
+                    <a href={url} target="_blank" rel="noopener noreferrer">
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img src={url} alt="Anhang" className="w-full h-40 object-cover" />
+                    </a>
+                  )}
+                </div>
+              );
+            })}
           </div>
         </CardContent></Card>
       )}
@@ -755,18 +760,22 @@ function TicketDetail({ isAdmin, ticket, loading, onBack, onChanged, afterMutate
                     {m.body && <p className="text-sm whitespace-pre-wrap">{m.body}</p>}
                     {msgAtt.length > 0 && (
                       <div className="grid grid-cols-2 gap-2 mt-2">
-                        {msgAtt.map((a, i) => (
-                          <div key={i} className="rounded-lg overflow-hidden border border-black/10 bg-black/5">
-                            {a.kind === 'video' ? (
-                              <video src={a.url} controls className="w-full h-28 object-cover bg-black" />
-                            ) : (
-                              <a href={a.url} target="_blank" rel="noreferrer">
-                                {/* eslint-disable-next-line @next/next/no-img-element */}
-                                <img src={a.url} alt="Anhang" className="w-full h-28 object-cover" />
-                              </a>
-                            )}
-                          </div>
-                        ))}
+                        {msgAtt.map((a, i) => {
+                          const url = safeHttpUrl(a.url);
+                          if (!url) return null;
+                          return (
+                            <div key={i} className="rounded-lg overflow-hidden border border-black/10 bg-black/5">
+                              {a.kind === 'video' ? (
+                                <video src={url} controls className="w-full h-28 object-cover bg-black" />
+                              ) : (
+                                <a href={url} target="_blank" rel="noopener noreferrer">
+                                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                                  <img src={url} alt="Anhang" className="w-full h-28 object-cover" />
+                                </a>
+                              )}
+                            </div>
+                          );
+                        })}
                       </div>
                     )}
                     <div className={`text-[10px] mt-1 ${adminMsg ? 'text-muted-foreground' : 'text-primary-foreground/70'}`}>{formatDateTime(m.createdAt)}</div>

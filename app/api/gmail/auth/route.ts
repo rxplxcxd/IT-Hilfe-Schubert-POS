@@ -4,6 +4,7 @@ import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { getAccessForCurrentUser } from '@/lib/access';
 import { buildOAuthClient, getUserToken, companyAddress, getGmailRedirectUri } from '@/lib/gmail';
+import { createOAuthState, isSigningConfigured } from '@/lib/security/signed-token';
 
 export async function GET() {
   try {
@@ -59,10 +60,22 @@ export async function GET() {
       }
     }
 
+    if (!isSigningConfigured()) {
+      return NextResponse.json({
+        connected: false,
+        authUrl: null,
+        error: 'Signaturschlüssel fehlt (APP_SIGNING_SECRET). Gmail-Verbindung derzeit nicht möglich.',
+        companyAddress: compAddress,
+        prefixSet: !!compAddress,
+        redirectUri,
+      });
+    }
+
     const authUrl = oauth2Client.generateAuthUrl({
       access_type: 'offline',
       prompt: 'consent',
-      state: String(access.id),
+      // Signierter, zeitlich begrenzter state: bindet den Rueckruf an genau diesen Nutzer (CSRF-Schutz).
+      state: createOAuthState(access.id),
       scope: [
         'https://www.googleapis.com/auth/gmail.readonly',
         'https://www.googleapis.com/auth/gmail.send',

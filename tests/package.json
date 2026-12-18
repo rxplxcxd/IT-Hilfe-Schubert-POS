@@ -1,0 +1,12 @@
+{
+  "name": "it-hilfe-schubert-pos-tests",
+  "private": true,
+  "description": "Automatisierte Tests (getrennt von den App-Abhaengigkeiten, nicht Teil des Vercel-Builds).",
+  "scripts": {
+    "test": "vitest run --config vitest.config.mts"
+  },
+  "devDependencies": {
+    "vite": "8.4.2",
+    "vitest": "5.1.2"
+  }
+}

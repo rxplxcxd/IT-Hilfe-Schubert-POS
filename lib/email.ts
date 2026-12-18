@@ -1,4 +1,5 @@
 import { Resend } from 'resend';
+import { assertOutboundEmailAllowed } from '@/lib/security/outbound';
 
 /**
  * Zentraler E-Mail-Versand ueber Resend.
@@ -23,6 +24,9 @@ export interface SendEmailOptions {
 }
 
 export async function sendEmail({ to, subject, html, replyTo, from, attachments }: SendEmailOptions) {
+  // Keine echten Mails aus Vorschau-Umgebungen (Vercel Preview).
+  assertOutboundEmailAllowed('resend');
+
   if (!resendApiKey) {
     throw new Error('RESEND_API_KEY ist nicht gesetzt');
   }

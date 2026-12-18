@@ -6,6 +6,9 @@ import { formatCurrency } from '@/lib/utils';
 import { sendEmail } from '@/lib/email';
 import { renderInvoicePdf } from '@/lib/pdf/render';
 import { canAccessBeleg, getBillerSettings } from '@/lib/access';
+import { parseId } from '@/lib/security/api-guard';
+import { escapeHtml as e, singleLine } from '@/lib/security/html';
+import { OutboundBlockedError } from '@/lib/security/outbound';
 
 function formatDateDE(date: Date | string | null | undefined): string {
   if (!date) return '-';
@@ -15,7 +18,8 @@ function formatDateDE(date: Date | string | null | undefined): string {
 
 export async function POST(_request: Request, { params }: { params: { id: string } }) {
   try {
-    const id = parseInt(params?.id ?? '0');
+    const id = parseId(params?.id);
+    if (!id) return NextResponse.json({ error: 'Ungültige ID' }, { status: 400 });
     if (!(await canAccessBeleg('invoice', id))) {
       return NextResponse.json({ error: 'Kein Zugriff' }, { status: 403 });
     }
@@ -35,12 +39,12 @@ export async function POST(_request: Request, { params }: { params: { id: string
     const htmlBody = `
       <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto;">
         <div style="background: #1e40af; color: white; padding: 20px; border-radius: 8px 8px 0 0;">
-          <h2 style="margin: 0;">${settings?.companyName ?? 'IT-Hilfe Schubert'}</h2>
-          <p style="margin: 5px 0 0 0; opacity: 0.9;">Rechnung ${invoice?.invoiceNumber ?? ''}</p>
+          <h2 style="margin: 0;">${e(settings?.companyName ?? 'IT-Hilfe Schubert')}</h2>
+          <p style="margin: 5px 0 0 0; opacity: 0.9;">Rechnung ${e(invoice?.invoiceNumber ?? '')}</p>
         </div>
         <div style="background: #f9fafb; padding: 20px; border: 1px solid #e5e7eb;">
-          <p>Sehr geehrte/r ${invoice?.customer?.firstName ?? ''} ${invoice?.customer?.lastName ?? ''},</p>
-          <p>anbei erhalten Sie Ihre Rechnung <strong>${invoice?.invoiceNumber ?? ''}</strong> vom ${formatDateDE(invoice?.createdAt)}.</p>
+          <p>Sehr geehrte/r ${e(invoice?.customer?.firstName ?? '')} ${e(invoice?.customer?.lastName ?? '')},</p>
+          <p>anbei erhalten Sie Ihre Rechnung <strong>${e(invoice?.invoiceNumber ?? '')}</strong> vom ${formatDateDE(invoice?.createdAt)}.</p>
 
           <div style="background: white; padding: 15px; border-radius: 8px; margin: 15px 0; border: 1px solid #e5e7eb;">
             <table style="width: 100%; border-collapse: collapse;">
@@ -53,30 +57,30 @@ export async function POST(_request: Request, { params }: { params: { id: string
               <tbody>
                 ${(invoice?.items ?? []).map((item: any) => `
                   <tr style="border-bottom: 1px solid #eee;">
-                    <td style="padding: 5px; font-size: 12px;">${item?.quantity ?? 0}x ${item?.name ?? ''}</td>
-                    <td style="text-align: right; padding: 5px; font-size: 12px;">${formatCurrency((item?.unitPrice ?? 0) * (item?.quantity ?? 0))}</td>
+                    <td style="padding: 5px; font-size: 12px;">${e(item?.quantity ?? 0)}x ${e(item?.name ?? '')}</td>
+                    <td style="text-align: right; padding: 5px; font-size: 12px;">${e(formatCurrency((item?.unitPrice ?? 0) * (item?.quantity ?? 0)))}</td>
                   </tr>
                 `).join('')}
               </tbody>
             </table>
-            ${(invoice?.travelCost ?? 0) > 0 ? `<p style="font-size: 12px; margin: 5px 0;">Anfahrt: ${formatCurrency(invoice.travelCost)}</p>` : ''}
-            ${(invoice?.discount ?? 0) > 0 ? `<p style="font-size: 12px; margin: 5px 0; color: #16a34a;">Rabatt: -${formatCurrency(invoice.discount)}</p>` : ''}
+            ${(invoice?.travelCost ?? 0) > 0 ? `<p style="font-size: 12px; margin: 5px 0;">Anfahrt: ${e(formatCurrency(invoice.travelCost))}</p>` : ''}
+            ${(invoice?.discount ?? 0) > 0 ? `<p style="font-size: 12px; margin: 5px 0; color: #16a34a;">Rabatt: -${e(formatCurrency(invoice.discount))}</p>` : ''}
             <p style="font-size: 16px; font-weight: bold; border-top: 2px solid #1e40af; padding-top: 8px; margin-top: 8px; color: #1e40af;">
-              Gesamtbetrag: ${formatCurrency(invoice?.total ?? 0)}
+              Gesamtbetrag: ${e(formatCurrency(invoice?.total ?? 0))}
             </p>
           </div>
 
           <p style="font-size: 11px; color: #666; background: #f0f4ff; padding: 10px; border-radius: 4px;">
-            ${settings?.taxInfo ?? 'Gemäß § 19 UStG wird keine Umsatzsteuer berechnet.'}
+            ${e(settings?.taxInfo ?? 'Gemäß § 19 UStG wird keine Umsatzsteuer berechnet.')}
           </p>
 
           ${(settings?.iban ?? '').trim() ? `
           <div style="margin-top: 15px; font-size: 11px; color: #666;">
             <p><strong>Bankverbindung:</strong></p>
-            <p>${settings?.bankName ?? ''} | IBAN: ${settings?.iban ?? ''} ${(settings?.bic ?? '').trim() ? `| BIC: ${settings.bic}` : ''}</p>
+            <p>${e(settings?.bankName ?? '')} | IBAN: ${e(settings?.iban ?? '')} ${(settings?.bic ?? '').trim() ? `| BIC: ${e(settings.bic)}` : ''}</p>
           </div>` : ''}
 
-          <p style="margin-top: 15px;">Mit freundlichen Grüßen,<br><strong>${settings?.ownerName ?? 'Leon Schubert'}</strong><br>${settings?.companyName ?? 'IT-Hilfe Schubert'}</p>
+          <p style="margin-top: 15px;">Mit freundlichen Grüßen,<br><strong>${e(settings?.ownerName ?? 'Leon Schubert')}</strong><br>${e(settings?.companyName ?? 'IT-Hilfe Schubert')}</p>
         </div>
       </div>
     `;
@@ -91,7 +95,7 @@ export async function POST(_request: Request, { params }: { params: { id: string
 
     await sendEmail({
       to: customerEmail,
-      subject: `Rechnung ${invoice?.invoiceNumber ?? ''} - ${settings?.companyName ?? 'IT-Hilfe Schubert'}`,
+      subject: singleLine(`Rechnung ${invoice?.invoiceNumber ?? ''} - ${settings?.companyName ?? 'IT-Hilfe Schubert'}`, 200),
       html: htmlBody,
       attachments,
     });
@@ -103,6 +107,9 @@ export async function POST(_request: Request, { params }: { params: { id: string
 
     return NextResponse.json({ success: true });
   } catch (error: any) {
+    if (error instanceof OutboundBlockedError) {
+      return NextResponse.json({ error: error.message }, { status: 503 });
+    }
     console.error('Email send error:', error);
     return NextResponse.json({ error: error?.message ?? 'E-Mail-Fehler' }, { status: 500 });
   }

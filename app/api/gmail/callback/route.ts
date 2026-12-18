@@ -5,6 +5,7 @@ import { google } from 'googleapis';
 import { prisma } from '@/lib/prisma';
 import { getAccessForCurrentUser } from '@/lib/access';
 import { buildOAuthClient, getAppOrigin } from '@/lib/gmail';
+import { verifyOAuthState } from '@/lib/security/signed-token';
 
 function appBase() {
   return getAppOrigin();
@@ -19,18 +20,18 @@ export async function GET(request: Request) {
       return NextResponse.redirect(base + '/?gmail_error=no_code');
     }
 
-    // Aktuellen Mitarbeiter ueber die Session ermitteln (das Session-Cookie
-    // wird beim Redirect zurueck auf unsere Domain mitgeschickt). Fallback:
-    // die im state uebergebene userId.
+    // Aktuellen Mitarbeiter ausschliesslich ueber die Session ermitteln (das
+    // Session-Cookie wird beim Redirect zurueck auf unsere Domain mitgeschickt).
+    // Der state muss von unserem Server fuer genau diesen Nutzer signiert sein
+    // (Schutz gegen untergeschobene Google-Konten / OAuth-CSRF).
     const access = await getAccessForCurrentUser();
-    let userId = access?.id ?? null;
-    if (!userId) {
-      const stateId = parseInt(url.searchParams.get('state') || '', 10);
-      if (!isNaN(stateId)) userId = stateId;
-    }
-    if (!userId) {
+    if (!access || access.status !== 'APPROVED') {
       return NextResponse.redirect(base + '/?gmail_error=no_user');
     }
+    if (!verifyOAuthState(url.searchParams.get('state'), access.id)) {
+      return NextResponse.redirect(base + '/?gmail_error=invalid_state');
+    }
+    const userId = access.id;
 
     const oauth2Client = await buildOAuthClient();
     if (!oauth2Client) {

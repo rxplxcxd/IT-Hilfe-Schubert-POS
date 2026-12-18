@@ -1,28 +1,30 @@
 export const dynamic = 'force-dynamic';
 
+import crypto from 'crypto';
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { sendEmail } from '@/lib/email';
 import { ticketDeadlineReminderHtml } from '@/lib/email-templates';
+import { singleLine } from '@/lib/security/html';
 
 /**
  * Cron-Route fuer Frist-Erinnerungen.
  * Aufruf z.B. stuendlich durch Vercel Cron oder einen externen Cron-Dienst.
- * Absicherung ueber CRON_SECRET (als ?secret=... oder Authorization: Bearer ...).
+ * Absicherung ueber CRON_SECRET, ausschliesslich als Header
+ * "Authorization: Bearer <CRON_SECRET>" (so sendet es Vercel Cron).
+ * Ohne gesetztes CRON_SECRET ist die Route gesperrt (fail-closed).
  *
  * reminderStage: 0=keine, 1=3T gesendet, 2=1T gesendet, 3=1h gesendet, 4=ueberfaellig gesendet
  */
 
 function isAuthorized(req: NextRequest): boolean {
-  const secret = process.env.CRON_SECRET;
-  // Wenn kein Secret gesetzt ist, erlauben (z.B. lokale Tests) - in Produktion immer setzen.
-  if (!secret) return true;
-  const url = new URL(req.url);
-  const q = url.searchParams.get('secret');
-  if (q && q === secret) return true;
-  const auth = req.headers.get('authorization') || '';
-  if (auth === `Bearer ${secret}`) return true;
-  return false;
+  const secret = (process.env.CRON_SECRET || '').trim();
+  // Kein Secret gesetzt -> niemand darf die Route ausloesen.
+  if (!secret) return false;
+  // Kein ?secret= in der URL mehr (landet sonst in Logs und Verlaeufen).
+  const given = Buffer.from(req.headers.get('authorization') || '', 'utf8');
+  const expected = Buffer.from(`Bearer ${secret}`, 'utf8');
+  return given.length === expected.length && crypto.timingSafeEqual(given, expected);
 }
 
 async function run() {
@@ -87,7 +89,7 @@ async function run() {
       dueDate: t.dueDate,
       stage: stageKey as any,
     });
-    const subject = `Frist-Erinnerung: Ticket ${t.ticketNumber} (${t.subject})`;
+    const subject = singleLine(`Frist-Erinnerung: Ticket ${t.ticketNumber} (${t.subject})`, 300);
 
     try {
       // Pro Empfaenger eine eigene Mail (sendEmail nimmt einen Empfaenger).

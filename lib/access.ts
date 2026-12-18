@@ -1,5 +1,6 @@
 import { createClient } from '@/lib/supabase/server';
 import { prisma } from '@/lib/prisma';
+import { notifyAdminOfNewPendingUser } from '@/lib/notify-admin';
 
 export interface AccessInfo {
   id: number;
@@ -47,18 +48,14 @@ export async function getAccessForCurrentUser(): Promise<AccessInfo | null> {
   const email = user.email.toLowerCase();
   const metaName = (user.user_metadata?.name as string) || (user.user_metadata?.full_name as string) || '';
 
+  let createdPending = false;
   const record = await withRetry(async () => {
-    let rec = await prisma.appUser.findUnique({ where: { email } });
+    const rec = await prisma.appUser.findUnique({ where: { email } });
     if (rec) {
-      // Selbstheilung: Eine Einladung durch den Admin gilt als Freigabe.
-      // Wer eingeladen wurde und sich erfolgreich einloggen kann, wird
-      // automatisch freigeschaltet (kein separater Freigabe-Schritt noetig).
-      if (rec.status === 'INVITED') {
-        rec = await prisma.appUser.update({
-          where: { id: rec.id },
-          data: { status: 'APPROVED', approvedAt: new Date(), inviteToken: null, inviteExpiresAt: null },
-        });
-      }
+      // Eingeladene Konten (INVITED) werden NICHT mehr automatisch beim Login
+      // freigeschaltet: Ohne E-Mail-Bestaetigung in Supabase haette dafuer die
+      // Kenntnis der eingeladenen Adresse gereicht. Freischaltung erfolgt ueber
+      // den Einladungslink (/invite/<token>, Token-Pruefung) oder den Admin.
       return rec;
     }
 
@@ -71,10 +68,15 @@ export async function getAccessForCurrentUser(): Promise<AccessInfo | null> {
     // Naechste freie Mitarbeiternummer bestimmen
     const max = await prisma.appUser.aggregate({ _max: { employeeNo: true } });
     const nextNo = (max._max.employeeNo || 0) + 1;
-    return prisma.appUser.create({
+    const pending = await prisma.appUser.create({
       data: { email, name: metaName, role: 'EMPLOYEE', status: 'PENDING', employeeNo: nextNo },
     });
+    createdPending = true;
+    return pending;
   });
+
+  // Neues Wartekonto (z. B. erster Login nach E-Mail-Bestaetigung): Inhaber informieren.
+  if (createdPending) await notifyAdminOfNewPendingUser({ email: record.email, name: record.name });
 
   return {
     id: record.id,

@@ -1,7 +1,13 @@
 /**
  * Zentrale, schoen gestaltete HTML-E-Mail-Vorlagen (Resend).
  * Blau-Theme passend zur App (#1e40af).
+ *
+ * Sicherheit: Alle Werte aus Formularen, Datenbank oder Einstellungen werden
+ * mit escapeHtml() eingesetzt, damit keine fremden HTML-Tags oder Links in
+ * die Mails gelangen (HTML-Injection / Phishing ueber unsere Absenderdomain).
  */
+
+import { escapeHtml } from '@/lib/security/html';
 
 const BRAND = '#1e40af';
 const BRAND_DARK = '#1e3a8a';
@@ -26,11 +32,18 @@ function layout(title: string, inner: string, footer: string) {
 </body></html>`;
 }
 
-function infoRow(label: string, value: string) {
+/** Tabellenzeile mit Text-Wert (wird escaped). */
+function infoRow(label: string, value: string | null | undefined) {
   if (!value) return '';
+  return infoRowHtml(label, escapeHtml(value));
+}
+
+/** Tabellenzeile mit bereits sicherem HTML (nur fuer intern gebaute Fragmente). */
+function infoRowHtml(label: string, safeHtml: string) {
+  if (!safeHtml) return '';
   return `<tr>
-    <td style="padding:10px 0;border-bottom:1px solid #f1f5f9;color:#64748b;font-size:14px;width:38%;vertical-align:top;">${label}</td>
-    <td style="padding:10px 0;border-bottom:1px solid #f1f5f9;color:#0f172a;font-size:14px;font-weight:600;">${value}</td>
+    <td style="padding:10px 0;border-bottom:1px solid #f1f5f9;color:#64748b;font-size:14px;width:38%;vertical-align:top;">${escapeHtml(label)}</td>
+    <td style="padding:10px 0;border-bottom:1px solid #f1f5f9;color:#0f172a;font-size:14px;font-weight:600;">${safeHtml}</td>
   </tr>`;
 }
 
@@ -53,23 +66,26 @@ export interface AppointmentEmailData {
   phone?: string;
 }
 
-/** Bestaetigung an den Kunden */
+/**
+ * Bestaetigung an den Kunden.
+ * Bewusst ohne Adresse und Anliegen: Die Empfaengeradresse stammt aus einem
+ * oeffentlichen Formular. Freitexte Dritter sollen nicht ueber unsere
+ * Absenderdomain an beliebige Adressen verschickt werden koennen.
+ */
 export function appointmentCustomerHtml(d: AppointmentEmailData) {
-  const company = d.companyName || 'IT-Hilfe Schubert';
+  const company = escapeHtml(d.companyName || 'IT-Hilfe Schubert');
   const inner = `
-    <p style="margin:0 0 16px;font-size:16px;line-height:1.6;">Hallo <strong>${d.customerName}</strong>,</p>
+    <p style="margin:0 0 16px;font-size:16px;line-height:1.6;">Hallo <strong>${escapeHtml(d.customerName)}</strong>,</p>
     <p style="margin:0 0 20px;font-size:15px;line-height:1.6;color:#334155;">vielen Dank fuer Ihre Terminanfrage! Wir haben Ihren Wunschtermin erhalten und melden uns in Kuerze zur Bestaetigung bei Ihnen.</p>
     <div style="background:#eff6ff;border:1px solid #dbeafe;border-radius:14px;padding:20px 22px;margin:0 0 20px;">
       <div style="font-size:13px;color:${BRAND};font-weight:700;text-transform:uppercase;letter-spacing:1px;margin-bottom:12px;">Ihr Termin</div>
       <table style="width:100%;border-collapse:collapse;">
         ${infoRow('Datum', formatDate(d.date))}
         ${infoRow('Uhrzeit', `${d.startTime} - ${d.endTime} Uhr`)}
-        ${infoRow('Adresse', d.address || '')}
-        ${infoRow('Anliegen', d.description || '')}
       </table>
     </div>
-    <p style="margin:0 0 8px;font-size:14px;line-height:1.6;color:#334155;">Falls Sie Fragen haben oder den Termin aendern moechten, erreichen Sie uns${d.phone ? ` telefonisch unter <strong>${d.phone}</strong>` : ''}.</p>
-    <p style="margin:20px 0 0;font-size:15px;line-height:1.6;">Herzliche Gruesse<br><strong>${d.ownerName || 'Leon Schubert'}</strong><br>${company}</p>`;
+    <p style="margin:0 0 8px;font-size:14px;line-height:1.6;color:#334155;">Falls Sie Fragen haben oder den Termin aendern moechten, erreichen Sie uns${d.phone ? ` telefonisch unter <strong>${escapeHtml(d.phone)}</strong>` : ''}.</p>
+    <p style="margin:20px 0 0;font-size:15px;line-height:1.6;">Herzliche Gruesse<br><strong>${escapeHtml(d.ownerName || 'Leon Schubert')}</strong><br>${company}</p>`;
   return layout('Terminanfrage erhalten', inner, `Diese E-Mail wurde automatisch von ${company} gesendet.`);
 }
 
@@ -119,7 +135,7 @@ export function newAdminUserHtml(d: AdminUserEmailData) {
 /** Info an den Mitarbeiter: Zugang wurde freigeschaltet */
 export function accessApprovedHtml(d: { name?: string }) {
   const inner = `
-    <p style="margin:0 0 16px;font-size:16px;line-height:1.6;">Hallo <strong>${d.name || ''}</strong>,</p>
+    <p style="margin:0 0 16px;font-size:16px;line-height:1.6;">Hallo <strong>${escapeHtml(d.name || '')}</strong>,</p>
     <p style="margin:0 0 20px;font-size:15px;line-height:1.6;color:#334155;">gute Nachrichten! Dein Zugang zum Kassensystem von <strong>IT-Hilfe Schubert</strong> wurde soeben vom Administrator freigeschaltet.</p>
     <div style="background:#ecfdf5;border:1px solid #d1fae5;border-radius:14px;padding:20px 22px;margin:0 0 20px;">
       <div style="font-size:13px;color:#059669;font-weight:700;text-transform:uppercase;letter-spacing:1px;margin-bottom:8px;">Zugang aktiv</div>
@@ -141,16 +157,16 @@ export interface NewTicketEmailData {
 export function newTicketAdminHtml(d: NewTicketEmailData) {
   const prioColor = d.priority === 'HOCH' ? '#dc2626' : d.priority === 'NIEDRIG' ? '#64748b' : '#2563eb';
   const inner = `
-    <p style="margin:0 0 16px;font-size:16px;line-height:1.6;"><strong>${d.employeeName || 'Ein Mitarbeiter'}</strong> hat ein neues Support-Ticket erstellt.</p>
+    <p style="margin:0 0 16px;font-size:16px;line-height:1.6;"><strong>${escapeHtml(d.employeeName || 'Ein Mitarbeiter')}</strong> hat ein neues Support-Ticket erstellt.</p>
     <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:14px;padding:20px 22px;">
       <table style="width:100%;border-collapse:collapse;">
         ${infoRow('Ticket-Nr.', d.ticketNumber)}
         ${infoRow('Betreff', d.subject)}
         ${infoRow('Mitarbeiter', d.employeeName)}
-        ${infoRow('Priorität', `<span style="color:${prioColor};font-weight:700;">${d.priority}</span>`)}
+        ${infoRowHtml('Priorität', d.priority ? `<span style="color:${prioColor};font-weight:700;">${escapeHtml(d.priority)}</span>` : '')}
       </table>
     </div>
-    ${d.description ? `<div style="margin:18px 0 0;padding:16px 18px;background:#ffffff;border:1px solid #e2e8f0;border-radius:12px;font-size:14px;line-height:1.6;color:#334155;white-space:pre-wrap;">${d.description}</div>` : ''}
+    ${d.description ? `<div style="margin:18px 0 0;padding:16px 18px;background:#ffffff;border:1px solid #e2e8f0;border-radius:12px;font-size:14px;line-height:1.6;color:#334155;white-space:pre-wrap;">${escapeHtml(d.description)}</div>` : ''}
     <p style="margin:20px 0 0;font-size:14px;line-height:1.6;color:#334155;">Bitte im Ticketsystem bearbeiten.</p>`;
   return layout('Neues Ticket', inner, 'Automatische Benachrichtigung aus dem POS-System von IT-Hilfe Schubert.');
 }
@@ -165,14 +181,14 @@ export interface TicketReplyEmailData {
 /** Info an die Gegenseite: neue Antwort in einem Ticket */
 export function ticketReplyHtml(d: TicketReplyEmailData) {
   const inner = `
-    <p style="margin:0 0 16px;font-size:16px;line-height:1.6;">Neue Antwort im Ticket <strong>${d.ticketNumber}</strong>.</p>
+    <p style="margin:0 0 16px;font-size:16px;line-height:1.6;">Neue Antwort im Ticket <strong>${escapeHtml(d.ticketNumber)}</strong>.</p>
     <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:14px;padding:20px 22px;">
       <table style="width:100%;border-collapse:collapse;">
         ${infoRow('Betreff', d.subject)}
         ${infoRow('Von', d.authorName)}
       </table>
     </div>
-    <div style="margin:18px 0 0;padding:16px 18px;background:#ffffff;border:1px solid #e2e8f0;border-radius:12px;font-size:14px;line-height:1.6;color:#334155;white-space:pre-wrap;">${d.body}</div>`;
+    <div style="margin:18px 0 0;padding:16px 18px;background:#ffffff;border:1px solid #e2e8f0;border-radius:12px;font-size:14px;line-height:1.6;color:#334155;white-space:pre-wrap;">${escapeHtml(d.body)}</div>`;
   return layout('Neue Antwort', inner, 'Automatische Benachrichtigung aus dem POS-System von IT-Hilfe Schubert.');
 }
 
@@ -219,7 +235,7 @@ export function ticketDeadlineReminderHtml(d: TicketDeadlineReminderData) {
   const s = stageMap[d.stage] || stageMap.soon3;
 
   const inner = `
-    <p style="margin:0 0 16px;font-size:16px;line-height:1.6;">Hallo${d.employeeName ? ' ' + d.employeeName : ''},</p>
+    <p style="margin:0 0 16px;font-size:16px;line-height:1.6;">Hallo${d.employeeName ? ' ' + escapeHtml(d.employeeName) : ''},</p>
     <p style="margin:0 0 18px;font-size:15px;line-height:1.7;color:#334155;">${s.intro}</p>
     <div style="text-align:center;margin:0 0 20px;">
       <span style="display:inline-block;background:${s.accent};color:#ffffff;font-weight:700;font-size:13px;letter-spacing:0.5px;padding:8px 16px;border-radius:999px;">${s.badge}</span>
@@ -243,21 +259,22 @@ export interface InviteEmailData {
 }
 
 export function inviteEmployeeHtml(d: InviteEmailData) {
+  const inviteUrl = escapeHtml(d.inviteUrl);
   const inner = `
-    <p style="margin:0 0 16px;font-size:16px;line-height:1.6;">Hallo ${d.name},</p>
+    <p style="margin:0 0 16px;font-size:16px;line-height:1.6;">Hallo ${escapeHtml(d.name)},</p>
     <p style="margin:0 0 18px;font-size:15px;line-height:1.7;color:#334155;">
       Du wurdest als neues Teammitglied bei <strong>IT-Hilfe Schubert</strong> eingeladen.
       Klicke auf den Button, um dein Passwort festzulegen und sofort loszulegen:
     </p>
     <div style="text-align:center;margin:24px 0;">
-      <a href="${d.inviteUrl}" style="display:inline-block;background:#1e40af;color:#ffffff;font-weight:700;font-size:15px;padding:12px 32px;border-radius:10px;text-decoration:none;">
+      <a href="${inviteUrl}" style="display:inline-block;background:#1e40af;color:#ffffff;font-weight:700;font-size:15px;padding:12px 32px;border-radius:10px;text-decoration:none;">
         Einladung annehmen
       </a>
     </div>
     <p style="margin:0 0 8px;font-size:13px;line-height:1.5;color:#64748b;">
       Der Link ist 7 Tage gültig. Falls er nicht funktioniert, kopiere diese Adresse in deinen Browser:
     </p>
-    <p style="margin:0 0 0;font-size:12px;word-break:break-all;color:#94a3b8;">${d.inviteUrl}</p>`;
+    <p style="margin:0 0 0;font-size:12px;word-break:break-all;color:#94a3b8;">${inviteUrl}</p>`;
   return layout('Einladung: IT-Hilfe Schubert', inner, 'Diese Einladung wurde automatisch von IT-Hilfe Schubert versendet.');
 }
 
@@ -270,7 +287,7 @@ export interface WelcomeEmailData {
 export function welcomeEmployeeHtml(d: WelcomeEmailData) {
   const empCode = d.employeeNo ? `M${String(d.employeeNo).padStart(3, '0')}` : '';
   const inner = `
-    <p style="margin:0 0 16px;font-size:16px;line-height:1.6;">Hallo ${d.name},</p>
+    <p style="margin:0 0 16px;font-size:16px;line-height:1.6;">Hallo ${escapeHtml(d.name)},</p>
     <p style="margin:0 0 18px;font-size:15px;line-height:1.7;color:#334155;">
       herzlich willkommen im Team! Dein Zugang ist jetzt aktiv. Hier sind deine Eckdaten:
     </p>
@@ -327,16 +344,39 @@ function normalizeBody(body: string): string {
  * Farb- und Stilcharakter passend zur App (Blau-Theme #1e40af).
  */
 export function outgoingEmailHtml(bodyText: string, s: OutgoingEmailSender): string {
-  const company = s.companyName || 'IT-Hilfe Schubert';
-  const name = s.senderName || 'Leon Schubert';
+  const company = escapeHtml(s.companyName || 'IT-Hilfe Schubert');
+  const name = escapeHtml(s.senderName || 'Leon Schubert');
+  // Der Text stammt vom angemeldeten Mitarbeiter selbst (eigene ausgehende Mail).
   const inner = normalizeBody(bodyText);
 
-  const addressParts = [s.street, [s.zip, s.city].filter(Boolean).join(' ')].filter(Boolean).join(', ');
+  const addressParts = escapeHtml([s.street, [s.zip, s.city].filter(Boolean).join(' ')].filter(Boolean).join(', '));
   const contactLines: string[] = [];
-  if (s.position) contactLines.push(`<span style="color:#64748b;">${s.position}</span>`);
-  if (s.phone) contactLines.push(`Tel: <a href="tel:${s.phone.replace(/\s+/g, '')}" style="color:${BRAND};text-decoration:none;">${s.phone}</a>`);
-  if (s.email) contactLines.push(`<a href="mailto:${s.email}" style="color:${BRAND};text-decoration:none;">${s.email}</a>`);
-  if (s.website) contactLines.push(`<a href="https://${s.website}" style="color:${BRAND};text-decoration:none;">${s.website}</a>`);
+  if (s.position) contactLines.push(`<span style="color:#64748b;">${escapeHtml(s.position)}</span>`);
+  if (s.phone) {
+    const tel = s.phone.replace(/[^0-9+]/g, '');
+    contactLines.push(
+      tel
+        ? `Tel: <a href="tel:${escapeHtml(tel)}" style="color:${BRAND};text-decoration:none;">${escapeHtml(s.phone)}</a>`
+        : `Tel: ${escapeHtml(s.phone)}`,
+    );
+  }
+  if (s.email) {
+    const mail = /^[^\s@<>"']+@[^\s@<>"']+$/.test(s.email.trim()) ? s.email.trim() : '';
+    contactLines.push(
+      mail
+        ? `<a href="mailto:${escapeHtml(mail)}" style="color:${BRAND};text-decoration:none;">${escapeHtml(mail)}</a>`
+        : escapeHtml(s.email),
+    );
+  }
+  if (s.website) {
+    const host = s.website.trim().replace(/^https?:\/\//i, '');
+    const valid = /^[A-Za-z0-9.-]+(\/[A-Za-z0-9._~\/-]*)?$/.test(host);
+    contactLines.push(
+      valid
+        ? `<a href="https://${escapeHtml(host)}" style="color:${BRAND};text-decoration:none;">${escapeHtml(s.website)}</a>`
+        : escapeHtml(s.website),
+    );
+  }
 
   const signature = `
     <table style="width:100%;border-collapse:collapse;margin:0;">

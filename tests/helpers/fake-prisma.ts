@@ -15,13 +15,37 @@ import { state } from './state';
 export const SENTINEL = 'SENTINEL_LEAK_7f3a';
 export const FOREIGN_OWNER_ID = 999;
 
-function containsImpossibleFilter(where: unknown, depth = 0): boolean {
+export function containsImpossibleFilter(where: unknown, depth = 0): boolean {
   if (!where || typeof where !== 'object' || depth > 6) return false;
   for (const [key, value] of Object.entries(where as Record<string, unknown>)) {
     if ((key === 'id' || key === 'ownerId') && value === -1) return true;
     if (value && typeof value === 'object' && containsImpossibleFilter(value, depth + 1)) return true;
   }
   return false;
+}
+
+const OWNER_KEYS = new Set(['ownerId', 'createdById', 'userId', 'authorId']);
+
+/**
+ * true, wenn der Filter einen anderen Besitzer als FOREIGN_OWNER_ID verlangt
+ * (z. B. { ownerId: 14 } oder { customer: { ownerId: 14 } }). Die Sentinel-
+ * Datensaetze gehoeren FOREIGN_OWNER_ID und passen dann - wie in der echten
+ * Datenbank - nicht zum Filter.
+ */
+export function requiresOtherOwner(where: unknown, depth = 0): boolean {
+  if (!where || typeof where !== 'object' || depth > 6) return false;
+  for (const [key, value] of Object.entries(where as Record<string, unknown>)) {
+    if (OWNER_KEYS.has(key)) {
+      const v = value && typeof value === 'object' && 'equals' in (value as any) ? (value as any).equals : value;
+      if (typeof v === 'number' && v !== FOREIGN_OWNER_ID) return true;
+    }
+    if (value && typeof value === 'object' && requiresOtherOwner(value, depth + 1)) return true;
+  }
+  return false;
+}
+
+function noMatch(where: unknown): boolean {
+  return containsImpossibleFilter(where) || requiresOtherOwner(where);
 }
 
 function sentinelRow(model: string): Record<string, any> {
@@ -167,12 +191,12 @@ function defaultResult(model: string, op: string, args: any): any {
   const where = args?.where;
   switch (op) {
     case 'findMany':
-      return containsImpossibleFilter(where) ? [] : [sentinelRow(model)].filter(Boolean);
+      return noMatch(where) ? [] : [sentinelRow(model)].filter(Boolean);
     case 'findUnique':
     case 'findFirst':
     case 'findUniqueOrThrow':
     case 'findFirstOrThrow':
-      return containsImpossibleFilter(where) ? null : sentinelRow(model);
+      return noMatch(where) ? null : sentinelRow(model);
     case 'count':
       return 0;
     case 'aggregate':
@@ -186,9 +210,10 @@ function defaultResult(model: string, op: string, args: any): any {
     case 'delete':
       return sentinelRow(model);
     case 'createMany':
+      return { count: 1 };
     case 'updateMany':
     case 'deleteMany':
-      return { count: 1 };
+      return { count: noMatch(where) ? 0 : 1 };
     default:
       return null;
   }

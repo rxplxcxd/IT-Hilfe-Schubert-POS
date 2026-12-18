@@ -71,8 +71,11 @@ vi.mock('@/lib/supabase/admin', async () => {
 
 vi.mock('@/lib/email', async () => {
   const { state: s } = await import('./state');
+  const { assertOutboundEmailAllowed } = await import('@/lib/security/outbound');
   return {
     sendEmail: async (opts: any) => {
+      // Wie lib/email.ts: zuerst die Preview-Sperre (siehe tests/unit/outbound.test.ts).
+      assertOutboundEmailAllowed('resend');
       s.emails.push(opts);
       return { id: 'test-mail' };
     },

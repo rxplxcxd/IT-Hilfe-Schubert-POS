@@ -43,13 +43,13 @@ export async function DELETE(request: Request, { params }: { params: { id: strin
   try {
     const orderId = parseId(params.id);
     if (!orderId) return NextResponse.json({ error: 'Ungültige ID' }, { status: 400 });
-    const { searchParams } = new URL(request.url);
-    const photoId = parseId(searchParams.get('photoId'));
-    if (!photoId) return NextResponse.json({ error: 'photoId fehlt' }, { status: 400 });
-
+    // Erst Zugriffsrecht, dann weitere Eingaben pruefen.
     if (!(await canAccessBeleg('order', orderId))) {
       return NextResponse.json({ error: 'Kein Zugriff' }, { status: 403 });
     }
+    const { searchParams } = new URL(request.url);
+    const photoId = parseId(searchParams.get('photoId'));
+    if (!photoId) return NextResponse.json({ error: 'photoId fehlt' }, { status: 400 });
     // Foto muss zu genau diesem Auftrag gehoeren.
     const photo = await prisma.orderPhoto.findFirst({ where: { id: photoId, orderId } });
     if (!photo) return NextResponse.json({ error: 'Foto nicht gefunden' }, { status: 404 });
@@ -57,12 +57,12 @@ export async function DELETE(request: Request, { params }: { params: { id: strin
     // Speicherdatei nur loeschen, wenn der Pfad im oeffentlichen Upload-Ordner liegt
     // (verhindert das Loeschen fremder/privater Dateien ueber manipulierte Pfade).
     if (photo.filePath && isPublicUploadPath(photo.filePath)) {
-      try { await deleteFile(photo.filePath); } catch (e) { console.error('Storage delete error:', e); }
+      try { await deleteFile(photo.filePath); } catch (e: any) { console.error('Storage delete error:', e?.message); }
     }
     await prisma.orderPhoto.deleteMany({ where: { id: photoId, orderId } });
     return NextResponse.json({ success: true });
   } catch (error: any) {
-    console.error('OrderPhoto DELETE error:', error);
+    console.error('OrderPhoto DELETE error:', error?.message);
     return NextResponse.json({ error: 'Fehler' }, { status: 500 });
   }
 }

@@ -123,7 +123,14 @@ export interface Scope {
 }
 
 export async function getScope(): Promise<Scope> {
-  const access = await getAccessForCurrentUser();
+  return scopeFromAccess(await getAccessForCurrentUser());
+}
+
+/**
+ * Scope fuer einen bereits ermittelten Zugriffsdatensatz (ohne erneute
+ * Abfrage). Wird zusammen mit requireApproved() genutzt.
+ */
+export function scopeFromAccess(access: AccessInfo | null): Scope {
   const isAdmin = !!access && access.role === 'ADMIN' && access.status === 'APPROVED';
   if (isAdmin) {
     return { access, isAdmin: true, ownerWhere: {}, customerWhere: {} };

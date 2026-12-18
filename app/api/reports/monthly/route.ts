@@ -2,11 +2,15 @@ export const dynamic = 'force-dynamic';
 
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
-import { getScope } from '@/lib/access';
+import { scopeFromAccess } from '@/lib/access';
+import { requireApproved } from '@/lib/security/api-guard';
 
 export async function GET(request: Request) {
+  // Nur freigegebene Konten; Datentrennung wie bisher ueber den Scope.
+  const guard = await requireApproved();
+  if (!guard.ok) return guard.response;
   try {
-    const scope = await getScope();
+    const scope = scopeFromAccess(guard.access);
     const custFilter: any = scope.isAdmin
       ? {}
       : scope.access && scope.access.status === 'APPROVED'

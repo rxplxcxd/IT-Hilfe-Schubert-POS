@@ -5,6 +5,7 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import { motion } from 'framer-motion';
 import { createClient } from '@/lib/supabase/client';
+import { safeRedirectPath } from '@/lib/security/redirect';
 
 export const dynamic = 'force-dynamic';
 
@@ -14,7 +15,8 @@ const EASE_SOFT: [number, number, number, number] = [0.22, 1, 0.36, 1];
 function LoginForm() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const redirectTo = searchParams?.get('redirect') || '/';
+  // Nur interne Pfade zulassen (kein Open Redirect auf fremde Seiten).
+  const redirectTo = safeRedirectPath(searchParams?.get('redirect'), '/');
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -42,6 +44,8 @@ function LoginForm() {
           await supabase.auth.signOut();
           if (j.status === 'REJECTED') {
             setError('Dein Zugang wurde abgelehnt. Bitte kontaktiere den Administrator.');
+          } else if (j.status === 'INVITED') {
+            setError('Für deine E-Mail-Adresse liegt eine Einladung vor. Bitte öffne den Link aus deiner Einladungs-E-Mail, um dein Passwort festzulegen.');
           } else {
             setError('Dein Konto wartet noch auf die Freigabe durch den Administrator.');
           }

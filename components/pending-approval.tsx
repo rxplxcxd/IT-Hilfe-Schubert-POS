@@ -5,7 +5,7 @@ import { useRouter } from 'next/navigation';
 import { createClient } from '@/lib/supabase/client';
 import { Clock, XCircle, AlertTriangle, LogOut, RefreshCw } from 'lucide-react';
 
-type Status = 'PENDING' | 'REJECTED' | 'ERROR' | 'UNAUTHENTICATED' | string;
+type Status = 'PENDING' | 'INVITED' | 'REJECTED' | 'ERROR' | 'UNAUTHENTICATED' | string;
 
 export function PendingApproval({ status, name }: { status: Status; name?: string }) {
   const router = useRouter();
@@ -39,6 +39,12 @@ export function PendingApproval({ status, name }: { status: Status; name?: strin
     title = 'Etwas ist schiefgelaufen';
     message =
       'Dein Zugriffsstatus konnte gerade nicht geprüft werden. Bitte versuche es in einem Moment erneut oder melde dich neu an.';
+  } else if (status === 'INVITED') {
+    icon = <Clock className="w-8 h-8" />;
+    iconBg = 'bg-blue-100 text-blue-600 dark:bg-blue-500/15 dark:text-blue-400';
+    title = 'Einladung noch nicht angenommen';
+    message =
+      'Für deine E-Mail-Adresse liegt eine Einladung vor. Bitte öffne den Link aus deiner Einladungs-E-Mail, um dein Passwort festzulegen. Danach ist dein Zugang sofort aktiv.';
   } else if (status === 'UNAUTHENTICATED') {
     icon = <LogOut className="w-8 h-8" />;
     iconBg = 'bg-slate-100 text-slate-600 dark:bg-slate-500/15 dark:text-slate-300';

@@ -8,25 +8,33 @@ import { inviteEmployeeHtml } from '@/lib/email-templates';
 import { logAudit } from '@/lib/audit';
 import crypto from 'crypto';
 
+/** Einladungs-Token: 36 Zufallsbytes, base64url (48 Zeichen). Aeltere Formate tolerieren. */
+const INVITE_TOKEN_RE = /^[A-Za-z0-9_-]{20,200}$/;
+
 /**
  * GET: Token validieren (fuer die Einladungs-Annahme-Seite).
+ * Oeffentlich erreichbar (eingeladene Personen haben noch kein Konto);
+ * ohne gueltiges, nicht abgelaufenes Token werden keine Daten geliefert.
  */
 export async function GET(request: Request) {
   try {
     const url = new URL(request.url);
     const token = url.searchParams.get('token') || '';
     if (!token) return NextResponse.json({ error: 'Kein Token.' }, { status: 400 });
+    if (!INVITE_TOKEN_RE.test(token)) {
+      return NextResponse.json({ error: 'Einladung nicht gefunden oder bereits verwendet.' }, { status: 404 });
+    }
 
-    const user = await prisma.appUser.findFirst({ where: { inviteToken: token } });
+    const user = await prisma.appUser.findFirst({ where: { inviteToken: token, status: 'INVITED' } });
     if (!user) return NextResponse.json({ error: 'Einladung nicht gefunden oder bereits verwendet.' }, { status: 404 });
     if (user.inviteExpiresAt && user.inviteExpiresAt < new Date()) {
       return NextResponse.json({ error: 'Die Einladung ist abgelaufen.' }, { status: 410 });
     }
 
-    return NextResponse.json({ email: user.email, name: user.name });
+    return NextResponse.json({ email: user.email, name: user.name }, { headers: { 'Cache-Control': 'no-store' } });
   } catch (error: any) {
     console.error('invite GET:', error?.message);
-    return NextResponse.json({ error: error?.message }, { status: 500 });
+    return NextResponse.json({ error: 'Einladung konnte nicht geprüft werden.' }, { status: 500 });
   }
 }
 

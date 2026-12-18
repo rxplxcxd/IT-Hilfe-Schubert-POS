@@ -39,19 +39,24 @@ export default function RegisterPage() {
         return;
       }
       // Freigabe-Datensatz anlegen. Erster Nutzer => Admin (APPROVED), sonst PENDING.
+      // Die Adresse wird serverseitig ausschliesslich aus der Sitzung gelesen.
       let approved = false;
       let created = false;
-      try {
-        const res = await fetch('/api/auth/register', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ email }),
-        });
-        const j = await res.json();
-        approved = j?.status === 'APPROVED';
-        created = j?.created === true;
-      } catch {
-        /* nicht blockierend */
+      let invited = false;
+      if (data.session) {
+        try {
+          const res = await fetch('/api/auth/register', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({}),
+          });
+          const j = await res.json();
+          approved = j?.status === 'APPROVED';
+          invited = j?.status === 'INVITED';
+          created = j?.created === true;
+        } catch {
+          /* nicht blockierend */
+        }
       }
 
       if (approved && data.session) {
@@ -68,7 +73,12 @@ export default function RegisterPage() {
           await supabase.auth.signOut();
         } catch {}
       }
-      if (created) {
+      if (invited) {
+        setInfo('Für diese E-Mail-Adresse liegt eine Einladung vor. Bitte öffne den Link aus deiner Einladungs-E-Mail, um dein Passwort festzulegen. Danach ist dein Zugang sofort aktiv.');
+      } else if (!data.session) {
+        // Supabase verlangt eine E-Mail-Bestaetigung: der Warte-Datensatz entsteht beim ersten Login.
+        setInfo('Dein Konto wurde erstellt. Falls du eine Bestätigungs-E-Mail erhalten hast, bestätige bitte zuerst deine Adresse. Melde dich danach einmal mit deinen Zugangsdaten an – dadurch wird deine Freigabe-Anfrage an den Administrator übermittelt. Du erhältst eine E-Mail, sobald dein Zugang aktiv ist.');
+      } else if (created) {
         setInfo('Deine Registrierung wurde eingereicht und muss noch vom Administrator freigegeben werden. Sobald dein Zugang aktiv ist, erhältst du eine E-Mail und kannst dich anmelden.');
       } else {
         // Der Warte-Datensatz konnte nicht sofort angelegt werden. Der erste

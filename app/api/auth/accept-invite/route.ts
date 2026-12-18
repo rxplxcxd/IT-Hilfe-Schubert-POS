@@ -31,12 +31,18 @@ export async function POST(request: Request) {
     if (!token) {
       return NextResponse.json({ error: 'Kein Token angegeben.' }, { status: 400 });
     }
+    if (!/^[A-Za-z0-9_-]{20,200}$/.test(token)) {
+      return NextResponse.json({ error: 'Einladung nicht gefunden oder bereits verwendet.' }, { status: 404 });
+    }
+    if (password.length > 200) {
+      return NextResponse.json({ error: 'Das Passwort ist zu lang.' }, { status: 400 });
+    }
     if (password.length < 6) {
       return NextResponse.json({ error: 'Das Passwort muss mindestens 6 Zeichen haben.' }, { status: 400 });
     }
 
     const user = await prisma.appUser.findFirst({
-      where: { inviteToken: token },
+      where: { inviteToken: token, status: 'INVITED' },
     });
 
     if (!user) {
@@ -117,7 +123,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ ok: true, email: updated.email });
   } catch (error: any) {
     console.error('accept-invite:', error?.message);
-    return NextResponse.json({ error: error?.message }, { status: 500 });
+    return NextResponse.json({ error: 'Die Einladung konnte nicht angenommen werden. Bitte erneut versuchen.' }, { status: 500 });
   }
 }
 

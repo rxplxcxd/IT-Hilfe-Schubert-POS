@@ -2,27 +2,27 @@ export const dynamic = 'force-dynamic';
 
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
-import { sendEmail } from '@/lib/email';
-import { newAdminUserHtml } from '@/lib/email-templates';
+import { requireSession } from '@/lib/security/api-guard';
+import { notifyAdminOfNewPendingUser } from '@/lib/notify-admin';
 
-// POST: Benachrichtigt den Inhaber ueber einen neu registrierten Benutzer.
-// Fehler blockieren die Registrierung nie (Aufruf ist best-effort).
-export async function POST(request: Request) {
+/**
+ * POST: Benachrichtigt den Inhaber ueber das EIGENE, noch nicht freigegebene
+ * Konto des angemeldeten Nutzers. Inhalte (Name, E-Mail) stammen aus Sitzung
+ * und Datenbank, nie aus dem Request-Body. Best-effort, blockiert nie.
+ * (Derzeit von keiner Oberflaeche aufgerufen; benachrichtigt wird beim Anlegen
+ * des Warte-Datensatzes in /api/auth/register bzw. lib/access.ts.)
+ */
+export async function POST() {
+  const session = await requireSession();
+  if (!session.ok) return session.response;
+
   try {
-    const { name, email } = await request.json();
-    if (!email) {
+    const me = await prisma.appUser.findUnique({ where: { email: session.user.email } });
+    if (!me || me.status !== 'PENDING') {
       return NextResponse.json({ ok: false }, { status: 200 });
     }
 
-    const settings = await prisma.settings.findUnique({ where: { id: 1 } });
-    const adminEmail = settings?.email;
-    if (adminEmail) {
-      await sendEmail({
-        to: adminEmail,
-        subject: `Neuer Benutzer registriert: ${email}`,
-        html: newAdminUserHtml({ name: name || '(kein Name)', email }),
-      }).catch((e) => console.error('New-user-E-Mail fehlgeschlagen:', e?.message));
-    }
+    await notifyAdminOfNewPendingUser({ email: me.email, name: me.name });
 
     return NextResponse.json({ ok: true });
   } catch (error: any) {

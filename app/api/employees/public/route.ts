@@ -2,14 +2,20 @@ export const dynamic = 'force-dynamic';
 
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
+import { requireApproved } from '@/lib/security/api-guard';
 
 /**
  * GET /api/employees/public?no=2
  * Oeffentliche Mitarbeiter-Daten fuer die Terminbuchungsseite.
  * Gibt Name, Telefon, Stadt zurueck (keine sensiblen Daten).
  * Wenn kein ?no angegeben wird, gibt Admin-/Settings-Daten zurueck (Fallback).
+ *
+ * Nur fuer freigegebene Nutzer (die oeffentliche Buchungsseite liest die
+ * Daten serverseitig direkt und braucht diese Route nicht).
  */
 export async function GET(request: Request) {
+  const guard = await requireApproved();
+  if (!guard.ok) return guard.response;
   try {
     const { searchParams } = new URL(request.url);
     const empNo = searchParams.get('no');
@@ -57,6 +63,7 @@ export async function GET(request: Request) {
       employeeNo: null,
     });
   } catch (error: any) {
-    return NextResponse.json({ error: error.message }, { status: 500 });
+    console.error('employees/public:', error?.message);
+    return NextResponse.json({ error: 'Fehler' }, { status: 500 });
   }
 }

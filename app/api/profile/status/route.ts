@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
-import { getAccessForCurrentUser } from '@/lib/access';
 import { prisma } from '@/lib/prisma';
+import { requireApproved } from '@/lib/security/api-guard';
 
 export const dynamic = 'force-dynamic';
 
@@ -15,12 +15,12 @@ export const dynamic = 'force-dynamic';
  * Stoerungsfall niemand ausgesperrt wird.
  */
 export async function GET() {
-  try {
-    const access = await getAccessForCurrentUser();
-    if (!access) {
-      return NextResponse.json({ error: 'unauthenticated' }, { status: 401 });
-    }
+  // Nur freigegebene Konten (EmployeeGate laeuft nur in der App-Oberflaeche).
+  const guard = await requireApproved();
+  if (!guard.ok) return guard.response;
+  const { access } = guard;
 
+  try {
     const isAdmin = access.role === 'ADMIN';
 
     // Vollstaendige Nutzerdaten laden
@@ -64,7 +64,7 @@ export async function GET() {
       contactCity: user?.contactCity || '',
     });
   } catch (e) {
-    console.error('[profile/status] Fehler:', e);
+    console.error('[profile/status] Fehler:', (e as any)?.message);
     // Fail-open: niemanden aussperren
     return NextResponse.json({
       name: '',

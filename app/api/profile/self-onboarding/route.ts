@@ -2,7 +2,7 @@ export const dynamic = 'force-dynamic';
 
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
-import { getAccessForCurrentUser } from '@/lib/access';
+import { readJsonBody, requireApproved } from '@/lib/security/api-guard';
 import { encryptUser } from '@/lib/crypto';
 import { logAudit } from '@/lib/audit';
 
@@ -14,13 +14,19 @@ import { logAudit } from '@/lib/audit';
  * werden verschluesselt.
  */
 export async function PUT(request: Request) {
-  try {
-    const access = await getAccessForCurrentUser();
-    if (!access) {
-      return NextResponse.json({ error: 'Nicht angemeldet' }, { status: 401 });
-    }
+  // Nur freigegebene Konten: Der Onboarding-Assistent erscheint erst nach der
+  // Freigabe. Wartende, abgelehnte oder eingeladene Konten duerfen ihre Daten
+  // (Name, Bankdaten, Vertragsunterschrift) nicht vorab setzen.
+  const guard = await requireApproved();
+  if (!guard.ok) return guard.response;
+  const { access } = guard;
 
-    const body = await request.json().catch(() => ({}));
+  try {
+    // Groessenlimit (Unterschrift als PNG ist deutlich kleiner).
+    const body = await readJsonBody(request, 2 * 1024 * 1024);
+    if (!body) {
+      return NextResponse.json({ error: 'Ungültige Anfrage.' }, { status: 400 });
+    }
     const s = (v: any) => (typeof v === 'string' ? v.trim() : v == null ? '' : String(v));
 
     const data: any = {};
@@ -77,6 +83,6 @@ export async function PUT(request: Request) {
     return NextResponse.json({ ok: true });
   } catch (error: any) {
     console.error('self-onboarding PUT:', error?.message);
-    return NextResponse.json({ error: error?.message }, { status: 500 });
+    return NextResponse.json({ error: 'Speichern fehlgeschlagen. Bitte erneut versuchen.' }, { status: 500 });
   }
 }

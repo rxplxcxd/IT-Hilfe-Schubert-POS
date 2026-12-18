@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
-import { getAccessForCurrentUser } from '@/lib/access';
 import { prisma } from '@/lib/prisma';
+import { readJsonBody, requireApproved } from '@/lib/security/api-guard';
 
 export const dynamic = 'force-dynamic';
 
@@ -10,9 +10,10 @@ export const dynamic = 'force-dynamic';
  * Gespeichert als JSON-String in AppUser.dashboardConfig.
  */
 export async function GET() {
+  const guard = await requireApproved();
+  if (!guard.ok) return guard.response;
+  const { access } = guard;
   try {
-    const access = await getAccessForCurrentUser();
-    if (!access) return NextResponse.json({ error: 'unauthenticated' }, { status: 401 });
     const user = await prisma.appUser.findUnique({
       where: { id: access.id },
       select: { dashboardConfig: true },
@@ -23,16 +24,18 @@ export async function GET() {
     }
     return NextResponse.json({ config });
   } catch (e) {
-    console.error('[profile/widget] GET Fehler:', e);
+    console.error('[profile/widget] GET Fehler:', (e as any)?.message);
     return NextResponse.json({ config: null });
   }
 }
 
 export async function PUT(request: Request) {
+  const guard = await requireApproved();
+  if (!guard.ok) return guard.response;
+  const { access } = guard;
   try {
-    const access = await getAccessForCurrentUser();
-    if (!access) return NextResponse.json({ error: 'unauthenticated' }, { status: 401 });
-    const body = await request.json();
+    const body = await readJsonBody(request, 64 * 1024);
+    if (!body) return NextResponse.json({ error: 'Ungültige Anfrage' }, { status: 400 });
     const config = body?.config ?? null;
     // Defensive: nur ein kompaktes, valides Objekt speichern.
     const serialized = config ? JSON.stringify(config).slice(0, 4000) : '';
@@ -42,7 +45,7 @@ export async function PUT(request: Request) {
     });
     return NextResponse.json({ ok: true });
   } catch (e) {
-    console.error('[profile/widget] PUT Fehler:', e);
+    console.error('[profile/widget] PUT Fehler:', (e as any)?.message);
     return NextResponse.json({ error: 'Fehler' }, { status: 500 });
   }
 }

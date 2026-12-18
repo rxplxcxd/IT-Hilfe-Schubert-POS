@@ -221,6 +221,17 @@ export function QuotesView({ onViewInvoice }: { onViewInvoice?: (id: number) => 
           {viewing.status === 'ENTWURF' && (
             <Button className="flex-1 gap-1" onClick={() => handleSend(viewing.id)}><Send className="w-4 h-4" /> Per E-Mail senden</Button>
           )}
+          {viewing.status === 'GESENDET' && (
+            <Button
+              variant="outline"
+              className="flex-1 gap-1"
+              onClick={() => {
+                if (confirm('Angebot erneut per E-Mail senden? Der Kunde erhält einen neuen Annahme-Link.')) handleSend(viewing.id);
+              }}
+            >
+              <Send className="w-4 h-4" /> Erneut senden
+            </Button>
+          )}
           {(viewing.status === 'ENTWURF' || viewing.status === 'GESENDET') && (
             <Button variant="outline" className="flex-1 gap-1" onClick={() => handleAccept(viewing.id)}><FileCheck className="w-4 h-4" /> Annehmen</Button>
           )}

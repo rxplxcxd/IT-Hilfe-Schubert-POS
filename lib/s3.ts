@@ -9,7 +9,9 @@ import { supabaseAdmin } from './supabase/admin';
 const BUCKET = process.env.SUPABASE_STORAGE_BUCKET || 'uploads';
 
 function buildPath(fileName: string, isPublic: boolean): string {
-  const safeName = (fileName || 'file').replace(/[^a-zA-Z0-9._-]/g, '_');
+  // Nur unkritische Zeichen; Punktfolgen zusammenfassen, damit erzeugte Pfade
+  // die Pruefung in lib/security/storage-path.ts (kein "..") immer bestehen.
+  const safeName = (fileName || 'file').replace(/[^a-zA-Z0-9._-]/g, '_').replace(/\.{2,}/g, '.').slice(0, 200) || 'file';
   const prefix = isPublic ? 'public/uploads' : 'uploads';
   return `${prefix}/${Date.now()}-${safeName}`;
 }
